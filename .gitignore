@@ -27,7 +27,6 @@ coverage
 .grunt
 
 # translation services
-config/translations/stores/*
 client/src/localization/languages/*_missing_keys.json
 
 # Turborepo
@@ -60,6 +59,10 @@ bower_components/
 *.d.ts
 !vite-env.d.ts
 
+# api/ is JS and resolves the `~` alias through api/jsconfig.json; a tsconfig.json
+# here shadows it (tooling sometimes creates an empty one) and breaks e2e resolution
+api/tsconfig.json
+
 # AI
 .clineignore
 .cursor
@@ -77,7 +80,6 @@ librechat.yaml
 librechat.yml
 
 # Environment
-.npmrc
 .env*
 my.secrets
 !**/.env.example
@@ -90,8 +92,11 @@ archive
 src/style - official.css
 /e2e/specs/.test-results/
 /e2e/benchmarks/.test-results/
+/e2e/benchmarks-tree/.test-results/
+/e2e/benchmarks-fade/.test-results/
 /e2e/.generated/
 /e2e/playwright-report/
+/e2e/playwright-report-bombadil/
 /playwright/.cache/
 .DS_Store
 *.code-workspace
@@ -183,3 +188,15 @@ hive-mind-prompt-*.txt
 CLAUDE.md
 .gsd
 codedb.snapshot
+scripts/activity-labels/results/
+
+!e2e/lighthouse/librechat.yaml
+/.lighthouse/
+/e2e/lighthouse/.test-results/
+/e2e/rum/.test-results/
+# Chrome user-data directories a Lighthouse run leaves in the repository root when the browser
+# is handed a Windows profile path from WSL: the whole path arrives as one directory name.
+/*lighthouse.[0-9]*/
+
+# Mutation testing sandboxes
+.stryker-tmp/

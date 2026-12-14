@@ -1,44 +1,22 @@
 import { memo, useMemo } from 'react';
-import { useAtomValue } from 'jotai';
 import { useRecoilValue } from 'recoil';
+import {
+  SubRow,
+  MessageRow,
+  AuthorHeader,
+  getHeaderModelName,
+  MinimalHoverButtons,
+  getMessageRowWidthClass,
+} from '@librechat/chat/components';
 import type { TMessage } from 'librechat-data-provider';
 import type { TMessageProps, TMessageIcon } from '~/common';
-import MinimalHoverButtons from '~/components/Chat/Messages/MinimalHoverButtons';
-import MessageTimestamp from '~/components/Chat/Messages/ui/MessageTimestamp';
+import { getHeaderPrefixForScreenReader, getMessageAriaLabel } from '~/utils';
+import SearchContent, { rendersMarkdownLite } from './Content/SearchContent';
 import Icon from '~/components/Chat/Messages/MessageIcon';
 import { useAuthContext, useLocalize } from '~/hooks';
-import SearchContent from './Content/SearchContent';
-import { fontSizeAtom } from '~/store/fontSize';
 import SearchButtons from './SearchButtons';
-import SubRow from './SubRow';
 import { cn } from '~/utils';
 import store from '~/store';
-
-const MessageAvatar = ({ iconData }: { iconData: TMessageIcon }) => (
-  <div className="relative flex flex-shrink-0 flex-col items-end">
-    <div className="pt-0.5">
-      <div className="flex h-6 w-6 items-center justify-center overflow-hidden rounded-full">
-        <Icon iconData={iconData} />
-      </div>
-    </div>
-  </div>
-);
-
-const MessageBody = ({ message, messageLabel, fontSize }) => (
-  <div
-    className={cn('relative flex w-11/12 flex-col', message.isCreatedByUser ? '' : 'agent-turn')}
-  >
-    <div className={cn('select-none font-semibold', fontSize)}>
-      {messageLabel}
-      <MessageTimestamp value={message.createdAt ?? message.clientTimestamp} />
-    </div>
-    <SearchContent message={message} />
-    <SubRow classes="text-xs">
-      <MinimalHoverButtons message={message} />
-      <SearchButtons message={message} />
-    </SubRow>
-  </div>
-);
 
 function searchFilesEqual(prev?: TMessage['files'], next?: TMessage['files']) {
   if (prev === next) {
@@ -84,6 +62,8 @@ export function areSearchMessagePropsEqual(
     a.iconURL === b.iconURL &&
     /** `SearchContent` renders an incomplete-response notice on `unfinished`. */
     a.unfinished === b.unfinished &&
+    /** `SearchContent` renders a failed row through the error dispatcher, not as markdown. */
+    a.error === b.error &&
     /** `SearchButtons` renders `title` and navigates by `conversationId`, so a
      *  rename/refetch that leaves the text and id intact must still re-render. */
     a.title === b.title &&
@@ -93,7 +73,6 @@ export function areSearchMessagePropsEqual(
 }
 
 function SearchMessage({ message }: Pick<TMessageProps, 'message'>) {
-  const fontSize = useAtomValue(fontSizeAtom);
   const UsernameDisplay = useRecoilValue<boolean>(store.UsernameDisplay);
   const { user } = useAuthContext();
   const localize = useLocalize();
@@ -124,17 +103,49 @@ function SearchMessage({ message }: Pick<TMessageProps, 'message'>) {
     localize,
   ]);
 
+  const authorHeader = useMemo(
+    () =>
+      message?.isCreatedByUser === true ? undefined : (
+        <AuthorHeader icon={<Icon iconData={iconData} />} label={messageLabel} />
+      ),
+    [message?.isCreatedByUser, iconData, messageLabel],
+  );
+
   if (!message) {
     return null;
   }
 
   return (
-    <div className="text-token-text-primary w-full bg-transparent">
-      <div className="m-auto p-4 py-2 md:gap-6">
-        <div className="final-completion group mx-auto flex flex-1 gap-3 md:max-w-3xl md:px-5 lg:max-w-[40rem] lg:px-1 xl:max-w-[48rem] xl:px-5">
-          <MessageAvatar iconData={iconData} />
-          <MessageBody message={message} messageLabel={messageLabel} fontSize={fontSize} />
-        </div>
+    <div className="text-text-primary w-full bg-transparent">
+      {/* A hairline where one result ends and the next begins. Results run together
+          otherwise, and a long answer followed by a short question reads as one
+          message. Drawn on the column the message occupies, not the window. */}
+      <div
+        className={cn('border-border-light mx-auto border-b px-4 py-4', getMessageRowWidthClass())}
+      >
+        <MessageRow
+          message={message}
+          id={message.messageId}
+          icon={<Icon iconData={iconData} />}
+          label={messageLabel}
+          hoverLabel={getHeaderModelName(message.model)}
+          timestamp={message.createdAt ?? message.clientTimestamp}
+          ariaLabel={getMessageAriaLabel(message, localize)}
+          headerPrefix={getHeaderPrefixForScreenReader(message, localize)}
+          isCreatedByUser={message.isCreatedByUser === true}
+          className="final-completion"
+          footer={
+            <SubRow classes={message.isCreatedByUser ? 'justify-end text-xs' : 'text-xs'}>
+              <MinimalHoverButtons
+                message={message}
+                variant={rendersMarkdownLite(message) ? 'lite' : undefined}
+              />
+              <SearchButtons message={message} />
+            </SubRow>
+          }
+        >
+          <SearchContent message={message} authorHeader={authorHeader} />
+        </MessageRow>
       </div>
     </div>
   );

@@ -3,7 +3,6 @@ import { createSearchParams } from 'react-router-dom';
 import { LocalStorageKeys, isEphemeralAgentId, Constants } from 'librechat-data-provider';
 import {
   atom,
-  selector,
   atomFamily,
   DefaultValue,
   selectorFamily,
@@ -11,14 +10,7 @@ import {
   useSetRecoilState,
   useRecoilCallback,
 } from 'recoil';
-import type {
-  EModelEndpoint,
-  TConversation,
-  TSubmission,
-  TMessage,
-  TPreset,
-} from 'librechat-data-provider';
-import type { TOptionSettings, ExtendedFile } from '~/common';
+import type { EModelEndpoint, TConversation } from 'librechat-data-provider';
 import {
   clearModelForNonEphemeralAgent,
   createChatSearchParams,
@@ -27,28 +19,6 @@ import {
 } from '~/utils';
 import { useSetConvoContext } from '~/Providers/SetConvoContext';
 
-const submissionKeysAtom = atom<(string | number)[]>({
-  key: 'submissionKeys',
-  default: [],
-});
-
-const submissionByIndex = atomFamily<TSubmission | null, string | number>({
-  key: 'submissionByIndex',
-  default: null,
-});
-
-const submissionKeysSelector = selector<(string | number)[]>({
-  key: 'submissionKeysSelector',
-  get: ({ get }) => {
-    const keys = get(conversationKeysAtom);
-    return keys.filter((key) => get(submissionByIndex(key)) !== null);
-  },
-  set: ({ set }, newKeys) => {
-    logger.log('setting submissionKeysAtom', newKeys);
-    set(submissionKeysAtom, newKeys);
-  },
-});
-
 const conversationByIndex = atomFamily<TConversation | null, string | number>({
   key: 'conversationByIndex',
   default: null,
@@ -56,7 +26,11 @@ const conversationByIndex = atomFamily<TConversation | null, string | number>({
     ({ onSet, node }) => {
       onSet(async (newValue, oldValue) => {
         const index = Number(node.key.split('__')[1]);
-        logger.log('conversation', 'Setting conversation:', { index, newValue, oldValue });
+        logger.log('conversation', 'Setting conversation:', {
+          index,
+          newValue,
+          oldValue,
+        });
         if (newValue?.assistant_id != null && newValue.assistant_id) {
           localStorage.setItem(
             `${LocalStorageKeys.ASST_ID_PREFIX}${index}${newValue.endpoint}`,
@@ -104,29 +78,20 @@ const conversationByIndex = atomFamily<TConversation | null, string | number>({
           }
           const searchParams = createSearchParams(newParams);
           const url = `${window.location.pathname}?${searchParams.toString()}`;
-          window.history.pushState({}, '', url);
+          /** Mirror, not navigation: Back-worthy entries are minted by real
+           * `navigate()` calls (useNewConvo), and in-place writers like
+           * ProjectLandingChip deliberately replace. Pushing here buried the
+           * Back target under one inert entry per draft edit. */
+          window.history.replaceState({}, '', url);
         }
       });
     },
   ] as const,
 });
 
-const filesByIndex = atomFamily<Map<string, ExtendedFile>, string | number>({
-  key: 'filesByIndex',
-  default: new Map(),
-});
-
 const conversationKeysAtom = atom<(string | number)[]>({
   key: 'conversationKeys',
   default: [],
-});
-
-const allConversationsSelector = selector({
-  key: 'allConversationsSelector',
-  get: ({ get }) => {
-    const keys = get(conversationKeysAtom);
-    return keys.map((key) => get(conversationByIndex(key))).map((convo) => convo?.conversationId);
-  },
 });
 
 const conversationIdByIndex = selectorFamily<string | null, string | number>({
@@ -188,71 +153,6 @@ const conversationAssistantIdByIndex = selectorFamily<string | null, string | nu
       get(conversationByIndex(index))?.assistant_id ?? null,
 });
 
-const presetByIndex = atomFamily<TPreset | null, string | number>({
-  key: 'presetByIndex',
-  default: null,
-});
-
-const textByIndex = atomFamily<string, string | number>({
-  key: 'textByIndex',
-  default: '',
-});
-
-const showStopButtonByIndex = atomFamily<boolean, string | number>({
-  key: 'showStopButtonByIndex',
-  default: false,
-});
-
-const abortScrollFamily = atomFamily<boolean, string | number>({
-  key: 'abortScrollByIndex',
-  default: false,
-  effects: [
-    ({ onSet, node }) => {
-      onSet(async (newValue) => {
-        const key = Number(node.key.split(Constants.COMMON_DIVIDER)[1]);
-        logger.log('message_scrolling', 'Recoil Effect: Setting abortScrollByIndex', {
-          key,
-          newValue,
-        });
-      });
-    },
-  ] as const,
-});
-
-const isSubmittingFamily = atomFamily({
-  key: 'isSubmittingByIndex',
-  default: false,
-  effects: [
-    ({ onSet, node }) => {
-      onSet(async (newValue) => {
-        const key = Number(node.key.split(Constants.COMMON_DIVIDER)[1]);
-        logger.log('message_stream', 'Recoil Effect: Setting isSubmittingByIndex', {
-          key,
-          newValue,
-        });
-      });
-    },
-  ],
-});
-
-const anySubmittingSelector = selector<boolean>({
-  key: 'anySubmittingSelector',
-  get: ({ get }) => {
-    const keys = get(conversationKeysAtom);
-    return keys.some((key) => get(isSubmittingFamily(key)) === true);
-  },
-});
-
-const optionSettingsFamily = atomFamily<TOptionSettings, string | number>({
-  key: 'optionSettingsByIndex',
-  default: {},
-});
-
-const showPopoverFamily = atomFamily({
-  key: 'showPopoverByIndex',
-  default: false,
-});
-
 const activePromptByIndex = atomFamily<string | undefined, string | number | null>({
   key: 'activePromptByIndex',
   default: undefined,
@@ -273,155 +173,23 @@ const showPromptsPopoverFamily = atomFamily<boolean, string | number | null>({
   default: false,
 });
 
-const showSkillsPopoverFamily = atomFamily<boolean, string | number | null>({
-  key: 'showSkillsPopoverByIndex',
-  default: false,
-});
-
 /**
- * Per-conversation queue of skill names the user invoked manually via the
- * `$` popover for the next submission. Structured channel that the submit
- * pipeline (`useChatFunctions.ask`) drains and pins onto the user message's
- * `manualSkills` field (also echoed at the top of the payload for the
- * runtime resolver), then resets to `[]`. Compose-time chips above the
- * textarea read this atom directly so users see (and can dismiss) their
- * current selection before hitting send.
+ * Text handed to a conversation's composer by a surface the user is leaving —
+ * today, a subagent thread continued into a chat of its own, where the panel
+ * and its composer unmount as the destination opens.
+ *
+ * Keyed by conversation rather than by composer index because the handoff
+ * outlives the navigation that carries it: a first visit resolves its record
+ * before the route moves, so the destination's composer mounts commits later.
+ * `useTextarea` drains it when that conversation's composer is on screen.
+ *
+ * Deliberately in memory rather than in the composer draft store: nothing the
+ * user has not sent should be written to storage they asked not to use, and
+ * draft restoration is itself gated on the Save Drafts preference.
  */
-const pendingManualSkillsByConvoId = atomFamily<string[], string>({
-  key: 'pendingManualSkillsByConvoId',
-  default: [],
-});
-
-/**
- * Per-conversation queue of verbatim excerpts the user quoted via the
- * "Add to chat" selection popup for the next submission. The submit pipeline
- * (`useChatFunctions.ask`) drains this onto the user message's `quotes` field
- * (which the backend merges into the model-facing text and persists for the
- * `MessageQuotes` UI), then resets to `[]`. Compose-time chips above the
- * textarea read this atom directly so users can see and dismiss each quote
- * before sending.
- */
-const pendingQuotesByConvoId = atomFamily<string[], string>({
-  key: 'pendingQuotesByConvoId',
-  default: [],
-});
-
-/**
- * A steer message submitted mid-run. Server truth: `sending` covers the POST
- * in flight, `pending` means the server queued it (awaiting a tool-batch
- * boundary), `failed` keeps the text recoverable after a rejected POST. The
- * chip disappears when `on_steer_applied` lands (the inline content part
- * becomes the durable record).
- */
-export type PendingSteer = {
-  steerId: string;
-  text: string;
-  status: 'sending' | 'pending' | 'failed';
-  createdAt: number;
-  /** Attachments steered with the message (refs; already uploaded). */
-  files?: TMessage['files'];
-  /** Quote chips carried by a queued-origin steer (client-only; never sent to
-   *  the server), restored onto the queued item if the run ends first. */
-  quotes?: string[];
-  /** Manual skill picks carried the same way as `quotes`. */
-  manualSkills?: string[];
-};
-
-/**
- * Per-conversation steers awaiting injection. Reconciled against the server:
- * `on_steer_applied` removes its chip; `sync`/`resumeState.pendingSteers`
- * replaces the list on reconnect; run-end reports convert leftovers into
- * `queuedMessagesByConvoId` entries.
- */
-const pendingSteersByConvoId = atomFamily<PendingSteer[], string>({
-  key: 'pendingSteersByConvoId',
-  default: [],
-});
-
-/** A message composed during a run, queued to send after it finishes.
- *  Attachments ride the queued item (already uploaded at attach time) and are
- *  passed to `ask` as `overrideFiles` on drain — steering itself is text-only,
- *  so any during-run submit with media routes here as one unit. */
-export type QueuedMessage = {
-  id: string;
-  text: string;
-  createdAt: number;
-  files?: TMessage['files'];
-  /** Quote chips consumed from the composer at enqueue time; passed to `ask`
-   *  as `overrideQuotes` on drain so they pair with THIS message. */
-  quotes?: string[];
-  /** Manual skill picks consumed from the composer at enqueue time; passed
-   *  to `ask` as `overrideManualSkills` on drain. */
-  manualSkills?: string[];
-  /** Front-inserted by "Interrupt & send": stays ahead of chronologically
-   *  older items when leftover steers are merged back into the queue. */
-  priority?: boolean;
-};
-
-/**
- * Per-conversation client-side queue of follow-up messages. Drained one per
- * run completion by `useQueueDrain` (each dequeued message starts a normal
- * turn whose own final event drains the next).
- */
-const queuedMessagesByConvoId = atomFamily<QueuedMessage[], string>({
-  key: 'queuedMessagesByConvoId',
-  default: [],
-});
-
-/**
- * Run-end signals whose conversation was NOT active when they arrived —
- * parked here (keyed by conversation) so a later run finishing on the same
- * chat index cannot overwrite them; `useQueueDrain` consumes the parked
- * signal when the user returns to that conversation.
- */
-const pendingRunEndByConvoId = atomFamily<RunEnd | null, string>({
-  key: 'pendingRunEndByConvoId',
-  default: null,
-});
-
-/**
- * One-shot run-termination signal written by the SSE final/error handlers and
- * consumed (reset to null) by `useQueueDrain`. Keyed by chat index like
- * `isSubmittingFamily`. Carrying the outcome lets the drain skip auto-send on
- * user aborts/errors while `startedAsNewConvo` migrates a queue keyed under
- * `Constants.NEW_CONVO` to the real conversation id.
- */
-export type RunEnd = {
-  conversationId: string | null;
-  outcome: 'completed' | 'aborted' | 'error';
-  startedAsNewConvo?: boolean;
-  endedAt: number;
-  /** Armed "Interrupt & send" flag traveling with a PARKED signal, so
-   *  another run on the same pane can neither consume nor clear it. */
-  interruptArmed?: boolean;
-};
-
-const runEndByIndex = atomFamily<RunEnd | null, string | number>({
-  key: 'runEndByIndex',
-  default: null,
-});
-
-/**
- * One-shot override armed by "interrupt & send": the next `aborted` run-end
- * drains the queue exactly once (a plain Stop press leaves queued chips for
- * manual send).
- */
-const drainAfterAbortByIndex = atomFamily<boolean, string | number>({
-  key: 'drainAfterAbortByIndex',
-  default: false,
-});
-
-/**
- * Server steer ids whose `on_steer_applied` event already landed. The 202 ACK
- * and the SSE ride different connections, so the applied event can arrive
- * FIRST — the ACK handler checks this set and drops its local chip instead of
- * minting a `pending` chip whose only removal event has already passed. A late
- * ACK can land after the run's final event, so the set is capped
- * (`appendAppliedSteerIds`), never cleared.
- */
-const appliedSteerIdsByConvoId = atomFamily<string[], string>({
-  key: 'appliedSteerIdsByConvoId',
-  default: [],
+const pendingComposerTextByConvoId = atomFamily<string | undefined, string>({
+  key: 'pendingComposerTextByConvoId',
+  default: undefined,
 });
 
 const globalAudioURLFamily = atomFamily<string | null, string | number | null>({
@@ -439,19 +207,9 @@ const globalAudioPlayingFamily = atomFamily<boolean, string | number | null>({
   default: false,
 });
 
-const activeRunFamily = atomFamily<string | null, string | number | null>({
-  key: 'activeRunByIndex',
-  default: null,
-});
-
 const audioRunFamily = atomFamily<string | null, string | number | null>({
   key: 'audioRunByIndex',
   default: null,
-});
-
-const messagesSiblingIdxFamily = atomFamily<number, string | null | undefined>({
-  key: 'messagesSiblingIdx',
-  default: 0,
 });
 
 /** Setter-only access to the conversation atom: registers the key like
@@ -507,30 +265,6 @@ function useClearConvoState() {
 
 const conversationByKeySelector = conversationByIndex;
 
-function useClearSubmissionState() {
-  const clearAllSubmissions = useRecoilCallback(
-    ({ reset, set, snapshot }) =>
-      async (skipFirst?: boolean) => {
-        const submissionKeys = await snapshot.getPromise(submissionKeysSelector);
-        logger.log('submissionKeys', submissionKeys);
-
-        for (const key of submissionKeys) {
-          if (skipFirst === true && key == 0) {
-            continue;
-          }
-
-          logger.log('resetting submission', key);
-          reset(submissionByIndex(key));
-        }
-
-        set(submissionKeysSelector, []);
-      },
-    [],
-  );
-
-  return clearAllSubmissions;
-}
-
 const updateConversationSelector = selectorFamily({
   key: 'updateConversationSelector',
   get: () => () => null as Partial<TConversation> | null,
@@ -559,18 +293,6 @@ const updateConversationSelector = selectorFamily({
 export default {
   conversationKeysAtom,
   conversationByIndex,
-  filesByIndex,
-  presetByIndex,
-  submissionByIndex,
-  textByIndex,
-  showStopButtonByIndex,
-  abortScrollFamily,
-  isSubmittingFamily,
-  optionSettingsFamily,
-  showPopoverFamily,
-  messagesSiblingIdxFamily,
-  anySubmittingSelector,
-  allConversationsSelector,
   conversationIdByIndex,
   conversationEndpointByIndex,
   effectiveEndpointByIndex,
@@ -584,22 +306,12 @@ export default {
   useSetConversationAtom,
   showMentionPopoverFamily,
   globalAudioURLFamily,
-  activeRunFamily,
   audioRunFamily,
   globalAudioPlayingFamily,
   globalAudioFetchingFamily,
   showPlusPopoverFamily,
   activePromptByIndex,
-  useClearSubmissionState,
   showPromptsPopoverFamily,
-  showSkillsPopoverFamily,
-  pendingManualSkillsByConvoId,
-  pendingQuotesByConvoId,
-  pendingSteersByConvoId,
-  queuedMessagesByConvoId,
-  runEndByIndex,
-  pendingRunEndByConvoId,
-  drainAfterAbortByIndex,
-  appliedSteerIdsByConvoId,
+  pendingComposerTextByConvoId,
   updateConversationSelector,
 };
