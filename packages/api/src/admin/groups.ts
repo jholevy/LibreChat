@@ -388,18 +388,12 @@ export function createAdminGroupsHandlers(deps: AdminGroupsDeps): {
         return res.status(400).json({ error: 'No valid fields to update' });
       }
 
-      // Propagate additive quota delta to members when tokenQuota changes. #quota #PImac
+      // Compute the additive quota delta before the write; apply it only after success. #quota #PImac
+      let quotaDelta: number | null = null;
       if (updateData.tokenQuota !== undefined) {
         const current = await findGroupById(id, { tokenQuota: 1 });
         if (current) {
-          const oldQuota = current.tokenQuota ?? 0;
-          const delta = updateData.tokenQuota - oldQuota;
-          if (delta !== 0) {
-            const memberUserIds = await findGroupMemberUserIds(id);
-            if (memberUserIds.length > 0) {
-              await applyQuotaDeltaToUsers(memberUserIds, delta);
-            }
-          }
+          quotaDelta = updateData.tokenQuota - (current.tokenQuota ?? 0);
         }
       }
 
@@ -410,6 +404,13 @@ export function createAdminGroupsHandlers(deps: AdminGroupsDeps): {
         return res.status(404).json({ error: 'Group not found' });
       }
       const { group, changed, changedFields } = result;
+      // Propagate the additive quota delta to members, only after the write succeeded. #quota #PImac
+      if (quotaDelta !== null && quotaDelta !== 0) {
+        const memberUserIds = await findGroupMemberUserIds(id);
+        if (memberUserIds.length > 0) {
+          await applyQuotaDeltaToUsers(memberUserIds, quotaDelta);
+        }
+      }
       if (changed) {
         await emitAudit(req, {
           action: 'group.updated',
@@ -438,6 +439,19 @@ export function createAdminGroupsHandlers(deps: AdminGroupsDeps): {
         return res.status(404).json({ error: 'Group not found' });
       }
       const target = groupTarget(existing, id);
+      // Resolve member user ids before deletion: the group doc is gone after delete. #quota #PImac
+      let quotaMemberUserIds: string[] = [];
+      if ((existing.tokenQuota ?? 0) > 0 && (existing.memberIds?.length ?? 0) > 0) {
+        try {
+          quotaMemberUserIds = await findGroupMemberUserIds(id);
+        } catch (error) {
+          logger.error(
+            '[adminGroups] quota member resolution failed before delete:',
+            id,
+            getSafeErrorMetadata(error),
+          );
+        }
+      }
       const { deleteConfig: removeProfile, restoreConfig: restoreProfile } =
         invalidatingConfigStore(
           { deleteConfig, restoreConfig },
@@ -568,11 +582,8 @@ export function createAdminGroupsHandlers(deps: AdminGroupsDeps): {
         await attempt;
         // Reclaim the group's additive quota bonus now that deletion is confirmed. #quota #PImac
         try {
-          if ((group.tokenQuota ?? 0) > 0) {
-            const memberUserIds = await findGroupMemberUserIds(id);
-            if (memberUserIds.length > 0) {
-              await applyQuotaDeltaToUsers(memberUserIds, -(group.tokenQuota ?? 0));
-            }
+          if (quotaMemberUserIds.length > 0) {
+            await applyQuotaDeltaToUsers(quotaMemberUserIds, -(group.tokenQuota ?? 0));
           }
         } catch (error) {
           logger.error(
@@ -770,8 +781,8 @@ export function createAdminGroupsHandlers(deps: AdminGroupsDeps): {
       if (!group) {
         return res.status(404).json({ error: 'Group not found' });
       }
-      // Grant additive quota bonus to the newly added member. #quota #PImac
-      if ((group.tokenQuota ?? 0) > 0) {
+      // Grant additive quota bonus to the newly added member, only on an actual add. #quota #PImac
+      if (changed && (group.tokenQuota ?? 0) > 0) {
         await applyQuotaDeltaToUsers([userId], group.tokenQuota ?? 0);
       }
       if (changed) {
@@ -821,18 +832,16 @@ export function createAdminGroupsHandlers(deps: AdminGroupsDeps): {
       if (!isValidObjectIdString(id)) {
         return res.status(400).json({ error: 'Invalid group ID format' });
       }
-      // Reclaim additive quota from the member before removal. #quota #PImac
-      const groupBeforeRemoval = await findGroupById(id, { tokenQuota: 1 });
-      if (groupBeforeRemoval && (groupBeforeRemoval.tokenQuota ?? 0) > 0) {
-        await applyQuotaDeltaToUsers([userId], -(groupBeforeRemoval.tokenQuota ?? 0));
-      }
-
       const { group, changed } = isValidObjectIdString(userId)
         ? await removeObjectIdMember(id, userId)
         : await removeMemberByIdTracked(id, userId);
 
       if (!group) {
         return res.status(404).json({ error: 'Group not found' });
+      }
+      // Reclaim additive quota from the member, only after an effective removal. #quota #PImac
+      if (changed && (group.tokenQuota ?? 0) > 0) {
+        await applyQuotaDeltaToUsers([userId], -(group.tokenQuota ?? 0));
       }
       if (changed) {
         await emitAudit(req, {

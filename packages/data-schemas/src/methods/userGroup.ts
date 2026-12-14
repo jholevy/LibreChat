@@ -143,7 +143,9 @@ export function createUserGroupMethods(
   /** Sets scalar fields and reports atomically whether any value actually changed. */
   updateGroupFieldsTracked: (
     groupId: string | Types.ObjectId,
-    data: Partial<Pick<IGroup, 'name' | 'description' | 'email' | 'avatar'>>,
+    data: Partial<
+      Pick<IGroup, 'name' | 'description' | 'email' | 'avatar' | 'tokenQuota'>
+    >,
   ) => Promise<{ group: IGroup; changed: boolean; changedFields: string[] } | null>;
   updateGroupById: (
     groupId: string | Types.ObjectId,

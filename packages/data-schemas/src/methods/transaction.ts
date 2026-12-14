@@ -134,6 +134,17 @@ export function createTransactionMethods(
     user: string,
     input: { tokenCredits: number; sync?: IBalanceUpdate },
   ) => Promise<IBalance | null>;
+  /** Manually credits a user's balance by a fixed amount (admin action). #quota */
+  creditUserBalance: (params: {
+    user: string;
+    amount: number;
+    note?: string;
+    context?: string;
+  }) => Promise<{ transaction: ITransaction; balance: IBalance }>;
+  /** Applies a signed token-credits delta to multiple users (group quota inheritance). #quota */
+  applyQuotaDeltaToUsers: (userIds: string[], delta: number) => Promise<void>;
+  /** Fetches balance records for multiple users in one query. #quota */
+  findBalancesByUserIds: (userIds: string[]) => Promise<IBalance[]>;
   upsertBalanceFields: (
     user: string,
     fields: IBalanceUpdate,
