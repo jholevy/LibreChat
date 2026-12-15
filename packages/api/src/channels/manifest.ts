@@ -24,7 +24,7 @@ export function buildSlackChannelManifest(input: {
     gateway = url.toString().replace(/\/+$/, '');
   }
   const binding = `${encodeURIComponent(input.tenantId)}/${encodeURIComponent(input.channelId)}`;
-  const title = input.name.trim() || 'LibreChat';
+  const title = input.name.trim() || 'ThePortal';
   const name = [...title].slice(0, 35).join('');
   const botName =
     title
